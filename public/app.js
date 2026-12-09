@@ -40,6 +40,7 @@ $("start").onclick = () => {
 };
 
 socket.on("joined", d => {
+  console.log("OWNER STATUS:", d.owner);
   roomCode = d.code;
   isOwner = d.owner;
 

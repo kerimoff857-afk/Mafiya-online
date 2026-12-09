@@ -1,0 +1,19 @@
+{
+  "name": "MAFİYA",
+  "short_name": "MAFİYA",
+  "description": "Onlayn MAFİYA oyunu",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#080808",
+  "theme_color": "#b00020",
+  "icons": [
+    {
+      "src": "/Mafiya%20sekil.jpeg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

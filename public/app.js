@@ -281,3 +281,11 @@ function esc(s) {
     "'": "&#39;"
   }[c]));
 }
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js")
+      .then(() => console.log("MAFİYA tətbiqi hazırdır!"))
+      .catch(error => console.error("Xəta:", error));
+  });
+}

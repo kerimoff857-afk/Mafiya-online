@@ -16,17 +16,32 @@ let policeCanCheck = true;
 let nightActed = false;
 let dayVoted = false;
 let authMode = "login";
+let nightAudio = null;
 
 const $ = id => document.getElementById(id);
 
 function toast(message) {
-  $("toast").textContent = message;
-  $("toast").style.display = "block";
-  setTimeout(() => $("toast").style.display = "none", 3200);
+  const el = $("toast");
+  if (!el) return;
+  el.textContent = message;
+  el.style.display = "block";
+  setTimeout(() => {
+    el.style.display = "none";
+  }, 3200);
 }
 
 function setAuthMessage(message) {
-  $("authMessage").textContent = message;
+  if ($("authMessage")) $("authMessage").textContent = message;
+}
+
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, c => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[c]));
 }
 
 $("loginTab").onclick = () => {
@@ -47,12 +62,11 @@ $("registerTab").onclick = () => {
   setAuthMessage("");
 };
 
-$("authForm").onsubmit = async e => {
-  e.preventDefault();
+$("authForm").onsubmit = async event => {
+  event.preventDefault();
 
   const username = $("authName").value.trim();
   const password = $("authPassword").value;
-
   $("authSubmit").disabled = true;
   setAuthMessage("Zəhmət olmasa gözlə...");
 
@@ -63,25 +77,17 @@ $("authForm").onsubmit = async e => {
 
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username, password })
     });
 
     const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error || "Xəta baş verdi.");
-    }
+    if (!response.ok) throw new Error(data.error || "Xəta baş verdi.");
 
     token = data.token;
     localStorage.setItem("mafiya_token", token);
-
     currentUser = data.user;
-
     $("authPassword").value = "";
-
     showApp();
   } catch (error) {
     setAuthMessage(error.message);
@@ -95,16 +101,13 @@ function showApp() {
   $("app").classList.remove("hidden");
   $("home").classList.remove("hidden");
   $("game").classList.add("hidden");
-
   $("playerName").textContent = currentUser.name;
   updateProfile();
-
   connectSocket();
 }
 
 function updateProfile() {
   if (!currentUser) return;
-
   $("profileName").textContent = currentUser.name;
   $("gamesPlayed").textContent = currentUser.gamesPlayed || 0;
   $("gamesWon").textContent = currentUser.gamesWon || 0;
@@ -115,11 +118,8 @@ async function loadAccount() {
 
   try {
     const response = await fetch("/api/me", {
-      headers: {
-        Authorization: `Bearer ${token}`
-      }
+      headers: { Authorization: `Bearer ${token}` }
     });
-
     if (!response.ok) throw new Error("Giriş müddəti bitib.");
 
     const data = await response.json();
@@ -132,20 +132,16 @@ async function loadAccount() {
 }
 
 function connectSocket() {
-  if (socket) {
-    socket.disconnect();
-  }
+  if (socket) socket.disconnect();
 
-  socket = io({
-    auth: { token }
-  });
-socket.on("voice-signal", async ({ from, signal } = {}) => {
+  socket = io({ auth: { token } });
+
+  socket.on("voice-signal", async ({ from, signal } = {}) => {
     if (!from || !signal) return;
-
     try {
       await handleVoiceSignal(from, signal);
     } catch (error) {
-      console.error("Voice bağlantı xətası:", error);
+      console.error("Səs bağlantı xətası:", error);
     }
   });
 
@@ -153,14 +149,13 @@ socket.on("voice-signal", async ({ from, signal } = {}) => {
     toast(error.message || "Serverə qoşulmaq mümkün olmadı.");
   });
 
-  socket.on("joined", d => {
-    roomCode = d.code;
-    isOwner = d.owner;
+  socket.on("joined", data => {
+    roomCode = data.code;
+    isOwner = data.owner;
 
     $("home").classList.add("hidden");
     $("game").classList.remove("hidden");
     $("code").textContent = roomCode;
-
     $("roleSetup").classList.toggle("hidden", !isOwner);
     $("ownerWait").classList.toggle("hidden", isOwner);
     $("start").classList.toggle("hidden", !isOwner);
@@ -168,65 +163,60 @@ socket.on("voice-signal", async ({ from, signal } = {}) => {
 
   socket.on("ownerChanged", () => {
     isOwner = true;
-
     $("roleSetup").classList.remove("hidden");
     $("ownerWait").classList.add("hidden");
     $("start").classList.remove("hidden");
-
     toast("Otaq sahibi artıq sənsən!");
   });
 
-  socket.on("room", r => {
+  socket.on("room", room => {
     const oldPlayers = players;
-    players = r.players;
+    players = room.players || [];
 
-    const removedPlayers = oldPlayers.filter(
-    old => !players.some(p => p.id === old.id)
-);
+    const removedPlayers = oldPlayers.filter(old =>
+      !players.some(player => player.id === old.id)
+    );
 
     const list = $("players");
+    list.innerHTML = players.map(player => {
+      const wasAlive = oldPlayers.some(old =>
+        old.id === player.id && old.alive
+      );
 
-list.innerHTML = players.map(p => {
-  const wasAlive = oldPlayers.some(
-    old => old.id === p.id && old.alive
-  );
+      return `<li class="${!player.alive && wasAlive ? "player-leaving" : ""}">
+        ${esc(player.name)}
+        ${player.id === socket.id ? "<small>(SƏN)</small>" : ""}
+        ${player.alive ? "" : "— oyundan çıxdı"}
+      </li>`;
+    }).join("");
 
-  return `<li class="${!p.alive && wasAlive ? "player-leaving" : ""}">
-    ${esc(p.name)}
-    ${p.id === socket.id ? "<small>(SƏN)</small>" : ""}
-    ${p.alive ? "" : "— oyundan çıxdı"}
-  </li>`;
-}).join("");
+    removedPlayers.forEach(player => {
+      const item = document.createElement("li");
+      item.textContent = player.name;
+      item.classList.add("player-leaving");
+      list.appendChild(item);
+      setTimeout(() => item.remove(), 750);
+    });
 
-removedPlayers.forEach(p => {
-  const item = document.createElement("li");
-  item.textContent = p.name;
-  item.classList.add("player-leaving");
-  list.appendChild(item);
+    setTimeout(() => {
+      list.querySelectorAll(".player-leaving").forEach(item => item.remove());
+    }, 750);
 
-  setTimeout(() => item.remove(), 750);
-});
-
-setTimeout(() => {
-  list.querySelectorAll(".player-leaving").forEach(item => item.remove());
-}, 750);
-
-    $("wait").classList.toggle("hidden", r.started);
-    $("roleSetup").classList.toggle("hidden", !isOwner || r.started);
-    $("ownerWait").classList.toggle("hidden", isOwner || r.started);
-
+    $("wait").classList.toggle("hidden", room.started);
+    $("roleSetup").classList.toggle("hidden", !isOwner || room.started);
+    $("ownerWait").classList.toggle("hidden", isOwner || room.started);
     $("start").disabled = players.length < 3 || players.length > 8;
 
+    syncVoicePeers(room.started);
     renderTargets();
     startVoiceConnections();
   });
 
-  socket.on("myRole", d => {
-    myRole = d.role;
-    doctorCanSelfSave = d.canSelfSave !== false;
-    policeCanCheck = d.policeCanCheck !== false;
-
-    $("role").textContent = d.role;
+  socket.on("myRole", data => {
+    myRole = data.role;
+    doctorCanSelfSave = data.canSelfSave !== false;
+    policeCanCheck = data.policeCanCheck !== false;
+    $("role").textContent = data.role;
 
     const descriptions = {
       "Vampir": "Gecə bir oyunçu seç. Digər vampirlər də hədəf seçəcək.",
@@ -236,35 +226,33 @@ setTimeout(() => {
       "Kəndli": "Gündüz müzakirə et və vampirləri tapmağa çalış."
     };
 
-    $("roleText").textContent = descriptions[d.role] || "";
+    $("roleText").textContent = descriptions[data.role] || "";
     renderTargets();
   });
 
-  socket.on("phase", d => {
-    if (d.phase === "night") {
-  playNightSound();
+  socket.on("phase", data => {
+    phase = data.phase;
 
-  if (localVoiceStream) {
-    localVoiceStream.getAudioTracks().forEach(track => {
-      track.enabled = false;
-    });
-  }
+    if (phase === "night") {
+      playNightSound();
+      if (localVoiceStream) {
+        localVoiceStream.getAudioTracks().forEach(track => {
+          track.enabled = false;
+        });
+      }
+      $("voiceStatus").textContent = "🌙 Gecə — danışıq bağlıdır";
+    } else {
+      stopNightSound();
+      if (localVoiceStream) {
+        localVoiceStream.getAudioTracks().forEach(track => {
+          track.enabled = true;
+        });
+      }
+      $("voiceStatus").textContent = microphoneEnabled
+        ? "🎙️ Mikrofon aktivdir"
+        : "Mikrofon bağlıdır";
+    }
 
-  $("voiceStatus").textContent = "🌙 Gecə — danışıq bağlıdır";
-} else {
-  stopNightSound();
-
-  if (localVoiceStream) {
-    localVoiceStream.getAudioTracks().forEach(track => {
-      track.enabled = true;
-    });
-  }
-
-  $("voiceStatus").textContent = microphoneEnabled
-    ? "🎙️ Mikrofon aktivdir"
-    : "Mikrofon bağlıdır";
-}
-    phase = d.phase;
     nightActed = false;
     dayVoted = false;
 
@@ -276,15 +264,14 @@ setTimeout(() => {
       ended: "BİTDİ"
     };
 
-    $("phase").textContent = labels[d.phase] || d.phase.toUpperCase();
-    $("instruction").textContent = d.message;
+    $("phase").textContent = labels[data.phase] || data.phase.toUpperCase();
+    $("instruction").textContent = data.message || "";
 
     clearInterval(nightTimer);
-
     let timer = $("nightTimer");
 
-    if (d.phase === "night" || d.phase === "day" || d.phase === "joker") {
-      let seconds = d.seconds || 180;
+    if (["night", "day", "joker"].includes(data.phase)) {
+      let seconds = data.seconds || 180;
 
       if (!timer) {
         timer = document.createElement("h2");
@@ -293,11 +280,9 @@ setTimeout(() => {
       }
 
       timer.textContent = `⏳ ${seconds} saniyə`;
-
       nightTimer = setInterval(() => {
         seconds--;
         timer.textContent = `⏳ ${Math.max(0, seconds)} saniyə`;
-
         if (seconds <= 0) {
           clearInterval(nightTimer);
           timer.textContent = "Vaxt bitdi!";
@@ -317,13 +302,11 @@ setTimeout(() => {
 
   socket.on("errorMsg", toast);
 
-  socket.on("policeResult", d => {
+  socket.on("policeResult", data => {
     policeCanCheck = false;
-
-    toast(d.isVampire
-      ? `${d.name}: VAMPİRDİR!`
-      : `${d.name}: VAMPİR DEYİL! Polis oyundan çıxdı.`);
-
+    toast(data.isVampire
+      ? `${data.name}: VAMPİRDİR!`
+      : `${data.name}: VAMPİR DEYİL! Polis oyundan çıxdı.`);
     renderTargets();
   });
 
@@ -331,31 +314,25 @@ setTimeout(() => {
     toast("Joker! Özünlə aparacağın oyunçunu seç.");
   });
 
-  socket.on("chat", d => {
-    const p = document.createElement("p");
-    p.innerHTML = `<b>${esc(d.name)}:</b> ${esc(d.message)}`;
-
-    $("messages").appendChild(p);
+  socket.on("chat", data => {
+    const paragraph = document.createElement("p");
+    paragraph.innerHTML = `<b>${esc(data.name)}:</b> ${esc(data.message)}`;
+    $("messages").appendChild(paragraph);
     $("messages").scrollTop = $("messages").scrollHeight;
   });
 }
+
 $("create").onclick = () => {
   if (socket?.connected) socket.emit("create");
 };
 
 $("join").onclick = () => {
-  if (!socket?.connected) {
-    return toast("Serverə qoşulmağı gözlə.");
-  }
-
-  socket.emit("join", {
-    roomCode: $("roomCode").value.trim()
-  });
+  if (!socket?.connected) return toast("Serverə qoşulmağı gözlə.");
+  socket.emit("join", { roomCode: $("roomCode").value.trim() });
 };
 
 $("start").onclick = () => {
   if (!socket?.connected) return;
-
   socket.emit("start", {
     vampires: Number($("vampireCount").value),
     police: Number($("policeCount").value),
@@ -367,93 +344,83 @@ $("start").onclick = () => {
 function renderTargets() {
   const area = $("targets");
   if (!area) return;
-
   area.innerHTML = "";
 
   if (phase === "night" && !nightActed &&
       ["Vampir", "Həkim", "Polis"].includes(myRole)) {
-
-    let active = players.filter(p => p.alive);
+    let active = players.filter(player => player.alive);
 
     if (myRole === "Vampir") {
-      active = active.filter(p => p.id !== socket.id);
+      active = active.filter(player => player.id !== socket.id);
     }
 
     if (myRole === "Həkim" && !doctorCanSelfSave) {
-      active = active.filter(p => p.id !== socket.id);
+      active = active.filter(player => player.id !== socket.id);
     }
 
     if (myRole === "Polis") {
       if (!policeCanCheck) return;
-      active = active.filter(p => p.id !== socket.id);
+      active = active.filter(player => player.id !== socket.id);
     }
 
-    active.forEach(p => {
-      const b = document.createElement("button");
-      b.textContent = p.name;
-
-      b.onclick = () => {
+    active.forEach(player => {
+      const button = document.createElement("button");
+      button.textContent = player.name;
+      button.onclick = () => {
         nightActed = true;
-        socket.emit("action", { target: p.id });
+        socket.emit("action", { target: player.id });
         renderTargets();
       };
-
-      area.appendChild(b);
+      area.appendChild(button);
     });
 
     if (myRole === "Polis" && policeCanCheck) {
       const skip = document.createElement("button");
       skip.textContent = "Bu gecə yoxlama";
-
       skip.onclick = () => {
         nightActed = true;
         socket.emit("action", { skip: true });
         renderTargets();
       };
-
       area.appendChild(skip);
     }
   }
 
   if (phase === "day" && !dayVoted) {
-    players.filter(p => p.alive && p.id !== socket.id).forEach(p => {
-      const b = document.createElement("button");
-      b.textContent = p.name;
-
-      b.onclick = () => {
-        dayVoted = true;
-        socket.emit("vote", { target: p.id });
-        renderTargets();
-      };
-
-      area.appendChild(b);
-    });
+    players.filter(player => player.alive && player.id !== socket.id)
+      .forEach(player => {
+        const button = document.createElement("button");
+        button.textContent = player.name;
+        button.onclick = () => {
+          dayVoted = true;
+          socket.emit("vote", { target: player.id });
+          renderTargets();
+        };
+        area.appendChild(button);
+      });
   }
 
   if (phase === "joker" && myRole === "Joker") {
-    players.filter(p => p.alive && p.id !== socket.id).forEach(p => {
-      const b = document.createElement("button");
-      b.textContent = `Özümlə apar: ${p.name}`;
-
-      b.onclick = () => {
-        area.innerHTML = "";
-        socket.emit("jokerAction", { target: p.id });
-      };
-
-      area.appendChild(b);
-    });
+    players.filter(player => player.alive && player.id !== socket.id)
+      .forEach(player => {
+        const button = document.createElement("button");
+        button.textContent = `Özümlə apar: ${player.name}`;
+        button.onclick = () => {
+          area.innerHTML = "";
+          socket.emit("jokerAction", { target: player.id });
+        };
+        area.appendChild(button);
+      });
   }
 }
 
 $("send").onclick = sendChat;
-
-$("chatInput").addEventListener("keydown", e => {
-  if (e.key === "Enter") sendChat();
+$("chatInput").addEventListener("keydown", event => {
+  if (event.key === "Enter") sendChat();
 });
 
 function sendChat() {
   const value = $("chatInput").value.trim();
-
   if (value && socket?.connected) {
     socket.emit("chat", { message: value });
     $("chatInput").value = "";
@@ -468,8 +435,30 @@ $("closeProfile").onclick = () => {
   $("profile").classList.add("hidden");
 };
 
+function stopVoice() {
+  if (localVoiceStream) {
+    localVoiceStream.getTracks().forEach(track => track.stop());
+    localVoiceStream = null;
+  }
+
+  Object.values(voicePeers).forEach(pc => pc.close());
+  voicePeers = {};
+  microphoneEnabled = false;
+
+  document.querySelectorAll("audio[data-voice-player]").forEach(audio => {
+    audio.srcObject = null;
+    audio.remove();
+  });
+
+  if ($("micBtn")) $("micBtn").textContent = "🎙️ Mikrofonu aç";
+  if ($("voiceStatus")) $("voiceStatus").textContent = "Səsli danışıq bağlıdır";
+}
+
 $("logout").onclick = () => {
   if (socket) socket.disconnect();
+  stopVoice();
+  stopNightSound();
+  clearInterval(nightTimer);
 
   localStorage.removeItem("mafiya_token");
   token = null;
@@ -479,7 +468,6 @@ $("logout").onclick = () => {
   $("auth").classList.remove("hidden");
   $("home").classList.remove("hidden");
   $("game").classList.add("hidden");
-
   $("authPassword").value = "";
   $("authName").value = "";
   $("loginTab").click();
@@ -487,6 +475,9 @@ $("logout").onclick = () => {
 
 $("leaveRoom").onclick = () => {
   if (socket) socket.disconnect();
+  stopVoice();
+  stopNightSound();
+  clearInterval(nightTimer);
 
   $("game").classList.add("hidden");
   $("home").classList.remove("hidden");
@@ -494,31 +485,10 @@ $("leaveRoom").onclick = () => {
   roomCode = null;
   isOwner = false;
   myRole = null;
+  players = [];
   phase = "waiting";
-
   connectSocket();
 };
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, c => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
-  }[c]));
-}
-
-$("loginTab").click();
-loadAccount();
-
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js")
-      .catch(error => console.error("Service Worker:", error));
-  });
-}
-let nightAudio = null;
 
 function playNightSound() {
   if (nightAudio) return;
@@ -526,10 +496,8 @@ function playNightSound() {
   nightAudio = new Audio(
     "https://cdn.pixabay.com/audio/2022/03/15/audio_783c2e85e7.mp3"
   );
-
   nightAudio.loop = true;
   nightAudio.volume = 0.25;
-
   nightAudio.play().catch(() => {
     nightAudio = null;
   });
@@ -537,11 +505,13 @@ function playNightSound() {
 
 function stopNightSound() {
   if (!nightAudio) return;
-
   nightAudio.pause();
   nightAudio.currentTime = 0;
   nightAudio = null;
 }
+
+// WebRTC səsli danışıq
+
 function createVoicePeer(playerId) {
   if (voicePeers[playerId]) return voicePeers[playerId];
 
@@ -558,15 +528,22 @@ function createVoicePeer(playerId) {
   audio.dataset.voicePlayer = playerId;
   document.body.appendChild(audio);
 
-  pc.addTransceiver("audio", { direction: "sendrecv" });
+  const transceiver = pc.addTransceiver("audio", { direction: "sendrecv" });
+
+  if (localVoiceStream) {
+    transceiver.sender.replaceTrack(localVoiceStream.getAudioTracks()[0])
+      .catch(error => console.error("Mikrofon qoşulmadı:", error));
+  }
 
   pc.ontrack = event => {
-    audio.srcObject = event.streams[0];
-    audio.play().catch(() => {});
+    if (event.streams && event.streams[0]) {
+      audio.srcObject = event.streams[0];
+      audio.play().catch(() => {});
+    }
   };
 
   pc.onicecandidate = event => {
-    if (event.candidate && socket) {
+    if (event.candidate && socket?.connected) {
       socket.emit("voice-signal", {
         targetId: playerId,
         signal: { candidate: event.candidate }
@@ -574,17 +551,30 @@ function createVoicePeer(playerId) {
     }
   };
 
-  if (localVoiceStream) {
-    const sender = pc.getSenders().find(s =>
-      s.track?.kind === "audio"
-    ) || pc.getSenders()[0];
-
-    if (sender) {
-      sender.replaceTrack(localVoiceStream.getAudioTracks()[0]);
+  pc.onconnectionstatechange = () => {
+    if (["failed", "closed"].includes(pc.connectionState)) {
+      audio.srcObject = null;
+      audio.remove();
+      if (voicePeers[playerId] === pc) delete voicePeers[playerId];
     }
-  }
+  };
 
   return pc;
+}
+
+async function flushVoiceCandidates(pc) {
+  if (!pc.remoteDescription) return;
+
+  const pending = pc.pendingCandidates || [];
+  pc.pendingCandidates = [];
+
+  for (const candidate of pending) {
+    try {
+      await pc.addIceCandidate(candidate);
+    } catch (error) {
+      console.warn("ICE candidate əlavə edilmədi:", error);
+    }
+  }
 }
 
 async function handleVoiceSignal(from, signal) {
@@ -592,6 +582,7 @@ async function handleVoiceSignal(from, signal) {
 
   if (signal.description) {
     await pc.setRemoteDescription(signal.description);
+    await flushVoiceCandidates(pc);
 
     if (signal.description.type === "offer") {
       const answer = await pc.createAnswer();
@@ -602,7 +593,22 @@ async function handleVoiceSignal(from, signal) {
         signal: { description: pc.localDescription }
       });
     }
-    async function startVoiceConnections() {
+  }
+
+  if (signal.candidate) {
+    if (pc.remoteDescription) {
+      try {
+        await pc.addIceCandidate(signal.candidate);
+      } catch (error) {
+        console.warn("ICE candidate əlavə edilmədi:", error);
+      }
+    } else {
+      pc.pendingCandidates.push(signal.candidate);
+    }
+  }
+}
+
+async function startVoiceConnections() {
   if (!socket?.connected || !roomCode) return;
 
   for (const player of players) {
@@ -610,11 +616,9 @@ async function handleVoiceSignal(from, signal) {
 
     const pc = createVoicePeer(player.id);
 
-    if (
-      socket.id < player.id &&
-      !pc.voiceOfferStarted &&
-      pc.signalingState === "stable"
-    ) {
+    if (socket.id < player.id &&
+        !pc.voiceOfferStarted &&
+        pc.signalingState === "stable") {
       pc.voiceOfferStarted = true;
 
       try {
@@ -627,63 +631,79 @@ async function handleVoiceSignal(from, signal) {
         });
       } catch (error) {
         pc.voiceOfferStarted = false;
-        console.error("Səs bağlantısı xətası:", error);
+        console.error("Səs bağlantısı yaradıla bilmədi:", error);
       }
     }
   }
 }
 
-    for (const candidate of pc.pendingCandidates) {
-      await pc.addIceCandidate(candidate);
-    }
+function syncVoicePeers(gameStarted) {
+  const aliveIds = new Set(
+    players
+      .filter(player => !gameStarted || player.alive)
+      .map(player => player.id)
+  );
 
-    pc.pendingCandidates = [];
+  for (const [playerId, pc] of Object.entries(voicePeers)) {
+    if (!aliveIds.has(playerId)) {
+      pc.close();
+      delete voicePeers[playerId];
+
+      const audio = document.querySelector(
+        `audio[data-voice-player="${CSS.escape(playerId)}"]`
+      );
+      if (audio) audio.remove();
+    }
   }
 
-  if (signal.candidate) {
-    if (pc.remoteDescription) {
-      await pc.addIceCandidate(signal.candidate);
-    } else {
-      pc.pendingCandidates.push(signal.candidate);
-    }
+  const me = players.find(player => player.id === socket?.id);
+  if (gameStarted && me && !me.alive && localVoiceStream) {
+    localVoiceStream.getAudioTracks().forEach(track => {
+      track.enabled = false;
+    });
+    $("voiceStatus").textContent = "Oyundan çıxdığın üçün mikrofon bağlıdır";
   }
 }
-  if (signal.candidate) {
-    await pc.addIceCandidate(signal.candidate);
-  }
-
 
 $("micBtn").onclick = async () => {
   try {
     if (!microphoneEnabled) {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("Bu brauzerdə mikrofon dəstəklənmir.");
+      }
+
       localVoiceStream = await navigator.mediaDevices.getUserMedia({
         audio: true
       });
-      const voiceTrack = localVoiceStream.getAudioTracks()[0];
 
-voiceTrack.enabled = !(
-  typeof phase !== "undefined" && phase === "night"
-);
+      const voiceTrack = localVoiceStream.getAudioTracks()[0];
+      const me = players.find(player => player.id === socket?.id);
+      voiceTrack.enabled = phase !== "night" && (!me || me.alive);
 
       for (const pc of Object.values(voicePeers)) {
-        const sender = pc.getSenders().find(s => s.track?.kind === "audio")
-          || pc.getSenders().find(s => !s.track);
+        const sender = pc.getSenders().find(item =>
+          item.track?.kind === "audio"
+        ) || pc.getSenders().find(item => !item.track);
 
-        if (sender) {
-          await sender.replaceTrack(localVoiceStream.getAudioTracks()[0]);
-        }
+        if (sender) await sender.replaceTrack(voiceTrack);
       }
 
       microphoneEnabled = true;
       $("micBtn").textContent = "🔴 Mikrofonu bağla";
-      $("voiceStatus").textContent = "Mikrofon aktivdir";
+      $("voiceStatus").textContent = phase === "night"
+        ? "🌙 Gecə — mikrofon müvəqqəti bağlıdır"
+        : "🎙️ Mikrofon aktivdir";
     } else {
-      localVoiceStream?.getTracks().forEach(track => track.stop());
+      if (localVoiceStream) {
+        localVoiceStream.getTracks().forEach(track => track.stop());
+      }
       localVoiceStream = null;
       microphoneEnabled = false;
 
       for (const pc of Object.values(voicePeers)) {
-        const sender = pc.getSenders().find(s => s.track?.kind === "audio");
+        const sender = pc.getSenders().find(item =>
+          item.track?.kind === "audio"
+        );
         if (sender) await sender.replaceTrack(null);
       }
 
@@ -691,7 +711,19 @@ voiceTrack.enabled = !(
       $("voiceStatus").textContent = "Mikrofon bağlıdır";
     }
   } catch (error) {
-    $("voiceStatus").textContent = "Mikrofon icazəsi alınmadı";
-    console.error(error);
+    $("voiceStatus").textContent = error.message === "Permission denied"
+      ? "Mikrofon icazəsi verilmədi"
+      : "Mikrofon açıla bilmədi";
+    console.error("Mikrofon xətası:", error);
   }
 };
+
+$("loginTab").click();
+loadAccount();
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js")
+      .catch(error => console.error("Service Worker:", error));
+  });
+}

@@ -228,6 +228,11 @@ setTimeout(() => {
   });
 
   socket.on("phase", d => {
+    if (d.phase === "night") {
+  playNightSound();
+} else {
+  stopNightSound();
+}
     phase = d.phase;
     nightActed = false;
     dayVoted = false;
@@ -482,4 +487,28 @@ if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js")
       .catch(error => console.error("Service Worker:", error));
   });
+}
+let nightAudio = null;
+
+function playNightSound() {
+  if (nightAudio) return;
+
+  nightAudio = new Audio(
+    "https://cdn.pixabay.com/audio/2022/03/15/audio_783c2e85e7.mp3"
+  );
+
+  nightAudio.loop = true;
+  nightAudio.volume = 0.25;
+
+  nightAudio.play().catch(() => {
+    nightAudio = null;
+  });
+}
+
+function stopNightSound() {
+  if (!nightAudio) return;
+
+  nightAudio.pause();
+  nightAudio.currentTime = 0;
+  nightAudio = null;
 }

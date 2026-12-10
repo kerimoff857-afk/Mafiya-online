@@ -1,4 +1,6 @@
-const socket = io();
+let socket = null;
+let token = localStorage.getItem("mafiya_token");
+let currentUser = null;
 
 let myRole = null;
 let roomCode = null;
@@ -10,6 +12,7 @@ let doctorCanSelfSave = true;
 let policeCanCheck = true;
 let nightActed = false;
 let dayVoted = false;
+let authMode = "login";
 
 const $ = id => document.getElementById(id);
 
@@ -19,18 +22,283 @@ function toast(message) {
   setTimeout(() => $("toast").style.display = "none", 3200);
 }
 
-function name() {
-  return $("name").value.trim() || "Oyunçu";
+function setAuthMessage(message) {
+  $("authMessage").textContent = message;
 }
 
-$("create").onclick = () => socket.emit("create", {name: name()});
+$("loginTab").onclick = () => {
+  authMode = "login";
+  $("loginTab").classList.add("selected");
+  $("registerTab").classList.remove("selected");
+  $("authSubmit").textContent = "DAXİL OL";
+  $("authPassword").placeholder = "Parolun";
+  setAuthMessage("");
+};
 
-$("join").onclick = () => socket.emit("join", {
-  name: name(),
-  roomCode: $("roomCode").value.trim()
-});
+$("registerTab").onclick = () => {
+  authMode = "register";
+  $("registerTab").classList.add("selected");
+  $("loginTab").classList.remove("selected");
+  $("authSubmit").textContent = "QEYDİYYATDAN KEÇ";
+  $("authPassword").placeholder = "Ən azı 8 simvol";
+  setAuthMessage("");
+};
+
+$("authForm").onsubmit = async e => {
+  e.preventDefault();
+
+  const username = $("authName").value.trim();
+  const password = $("authPassword").value;
+
+  $("authSubmit").disabled = true;
+  setAuthMessage("Zəhmət olmasa gözlə...");
+
+  try {
+    const endpoint = authMode === "register"
+      ? "/api/register"
+      : "/api/login";
+
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ username, password })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Xəta baş verdi.");
+    }
+
+    token = data.token;
+    localStorage.setItem("mafiya_token", token);
+
+    currentUser = data.user;
+
+    $("authPassword").value = "";
+
+    showApp();
+  } catch (error) {
+    setAuthMessage(error.message);
+  } finally {
+    $("authSubmit").disabled = false;
+  }
+};
+
+function showApp() {
+  $("auth").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  $("home").classList.remove("hidden");
+  $("game").classList.add("hidden");
+
+  $("playerName").textContent = currentUser.name;
+  updateProfile();
+
+  connectSocket();
+}
+
+function updateProfile() {
+  if (!currentUser) return;
+
+  $("profileName").textContent = currentUser.name;
+  $("gamesPlayed").textContent = currentUser.gamesPlayed || 0;
+  $("gamesWon").textContent = currentUser.gamesWon || 0;
+}
+
+async function loadAccount() {
+  if (!token) return;
+
+  try {
+    const response = await fetch("/api/me", {
+      headers: {
+        Authorization: `Bearer ${token}`
+      }
+    });
+
+    if (!response.ok) throw new Error("Giriş müddəti bitib.");
+
+    const data = await response.json();
+    currentUser = data.user;
+    showApp();
+  } catch {
+    localStorage.removeItem("mafiya_token");
+    token = null;
+  }
+}
+
+function connectSocket() {
+  if (socket) {
+    socket.disconnect();
+  }
+
+  socket = io({
+    auth: { token }
+  });
+
+  socket.on("connect_error", error => {
+    toast(error.message || "Serverə qoşulmaq mümkün olmadı.");
+  });
+
+  socket.on("joined", d => {
+    roomCode = d.code;
+    isOwner = d.owner;
+
+    $("home").classList.add("hidden");
+    $("game").classList.remove("hidden");
+    $("code").textContent = roomCode;
+
+    $("roleSetup").classList.toggle("hidden", !isOwner);
+    $("ownerWait").classList.toggle("hidden", isOwner);
+    $("start").classList.toggle("hidden", !isOwner);
+  });
+
+  socket.on("ownerChanged", () => {
+    isOwner = true;
+
+    $("roleSetup").classList.remove("hidden");
+    $("ownerWait").classList.add("hidden");
+    $("start").classList.remove("hidden");
+
+    toast("Otaq sahibi artıq sənsən!");
+  });
+
+  socket.on("room", r => {
+    players = r.players;
+
+    $("count").textContent = `${players.length}/8`;
+
+    $("players").innerHTML = players.map(p =>
+      `<li>${esc(p.name)} ${p.id === socket.id ? "<small>(SƏN)</small>" : ""} ${p.alive ? "" : "— oyundan çıxdı"}</li>`
+    ).join("");
+
+    $("log").innerHTML = r.log.map(x =>
+      `<div>• ${esc(x)}</div>`
+    ).join("");
+
+    $("wait").classList.toggle("hidden", r.started);
+    $("roleSetup").classList.toggle("hidden", !isOwner || r.started);
+    $("ownerWait").classList.toggle("hidden", isOwner || r.started);
+
+    $("start").disabled = players.length < 3 || players.length > 8;
+
+    renderTargets();
+  });
+
+  socket.on("myRole", d => {
+    myRole = d.role;
+    doctorCanSelfSave = d.canSelfSave !== false;
+    policeCanCheck = d.policeCanCheck !== false;
+
+    $("role").textContent = d.role;
+
+    const descriptions = {
+      "Vampir": "Gecə bir oyunçu seç. Digər vampirlər də hədəf seçəcək.",
+      "Polis": "Bütün oyun ərzində yalnız bir dəfə yoxlama edə bilərsən.",
+      "Həkim": "Gecə bir oyunçunu qoru. Özünü yalnız bir dəfə qoruya bilərsən.",
+      "Joker": "Gündüz səsvermə ilə asılsan, seçdiyin bir oyunçunu özünlə aparacaqsan.",
+      "Kəndli": "Gündüz müzakirə et və vampirləri tapmağa çalış."
+    };
+
+    $("roleText").textContent = descriptions[d.role] || "";
+    renderTargets();
+  });
+
+  socket.on("phase", d => {
+    phase = d.phase;
+    nightActed = false;
+    dayVoted = false;
+
+    const labels = {
+      waiting: "GÖZLƏYİR",
+      night: "GECƏ",
+      day: "SƏHƏR",
+      joker: "JOKER SEÇİMİ",
+      ended: "BİTDİ"
+    };
+
+    $("phase").textContent = labels[d.phase] || d.phase.toUpperCase();
+    $("instruction").textContent = d.message;
+
+    clearInterval(nightTimer);
+
+    let timer = $("nightTimer");
+
+    if (d.phase === "night" || d.phase === "day" || d.phase === "joker") {
+      let seconds = d.seconds || 180;
+
+      if (!timer) {
+        timer = document.createElement("h2");
+        timer.id = "nightTimer";
+        $("instruction").after(timer);
+      }
+
+      timer.textContent = `⏳ ${seconds} saniyə`;
+
+      nightTimer = setInterval(() => {
+        seconds--;
+        timer.textContent = `⏳ ${Math.max(0, seconds)} saniyə`;
+
+        if (seconds <= 0) {
+          clearInterval(nightTimer);
+          timer.textContent = "Vaxt bitdi!";
+        }
+      }, 1000);
+    } else if (timer) {
+      timer.textContent = "";
+    }
+
+    renderTargets();
+  });
+
+  socket.on("actionDone", message => {
+    toast(typeof message === "string" ? message : message.message);
+    renderTargets();
+  });
+
+  socket.on("errorMsg", toast);
+
+  socket.on("policeResult", d => {
+    policeCanCheck = false;
+
+    toast(d.isVampire
+      ? `${d.name}: VAMPİRDİR!`
+      : `${d.name}: VAMPİR DEYİL! Polis oyundan çıxdı.`);
+
+    renderTargets();
+  });
+
+  socket.on("jokerChoose", () => {
+    toast("Joker! Özünlə aparacağın oyunçunu seç.");
+  });
+
+  socket.on("chat", d => {
+    const p = document.createElement("p");
+    p.innerHTML = `<b>${esc(d.name)}:</b> ${esc(d.message)}`;
+
+    $("messages").appendChild(p);
+    $("messages").scrollTop = $("messages").scrollHeight;
+  });
+}
+
+$("create").onclick = () => {
+  if (socket?.connected) socket.emit("create");
+};
+
+$("join").onclick = () => {
+  if (!socket?.connected) {
+    return toast("Serverə qoşulmağı gözlə.");
+  }
+
+  socket.emit("join", {
+    roomCode: $("roomCode").value.trim()
+  });
+};
 
 $("start").onclick = () => {
+  if (!socket?.connected) return;
+
   socket.emit("start", {
     vampires: Number($("vampireCount").value),
     police: Number($("policeCount").value),
@@ -39,135 +307,10 @@ $("start").onclick = () => {
   });
 };
 
-socket.on("joined", d => {
-  console.log("OWNER STATUS:", d.owner);
-  roomCode = d.code;
-  isOwner = d.owner;
-
-  $("home").classList.add("hidden");
-  $("game").classList.remove("hidden");
-  $("code").textContent = roomCode;
-
-  $("roleSetup").classList.toggle("hidden", !isOwner);
-  $("ownerWait").classList.toggle("hidden", isOwner);
-  $("start").classList.toggle("hidden", !isOwner);
-});
-
-socket.on("ownerChanged", () => {
-  isOwner = true;
-
-  $("roleSetup").classList.remove("hidden");
-  $("ownerWait").classList.add("hidden");
-  $("start").classList.remove("hidden");
-
-  toast("Otaq sahibi artıq sənsən!");
-});
-
-socket.on("room", r => {
-  players = r.players;
-
-  $("count").textContent = `${players.length}/8`;
-
-  $("players").innerHTML = players.map(p =>
-    `<li>${esc(p.name)} ${p.id === socket.id ? "<small>(SƏN)</small>" : ""} ${p.alive ? "" : "— oyundan çıxdı"}</li>`
-  ).join("");
-
-  $("log").innerHTML = r.log.map(x =>
-    `<div>• ${esc(x)}</div>`
-  ).join("");
-
-  $("wait").classList.toggle("hidden", r.started);
-  $("roleSetup").classList.toggle("hidden", !isOwner || r.started);
-  $("ownerWait").classList.toggle("hidden", isOwner || r.started);
-
-  $("start").disabled = players.length < 3 || players.length > 8;
-
-  renderTargets();
-});
-
-socket.on("myRole", d => {
-  myRole = d.role;
-  doctorCanSelfSave = d.canSelfSave !== false;
-  policeCanCheck = d.policeCanCheck !== false;
-
-  $("role").textContent = d.role;
-
-  const descriptions = {
-    "Vampir": "Gecə bir oyunçu seç. Digər vampirlər də səninlə eyni hədəfi seçə bilər.",
-    "Polis": "Bütün oyun ərzində yalnız bir dəfə oyunçunu yoxlaya bilərsən. İstəsən, yoxlamanı sonraya saxla.",
-    "Həkim": "Gecə bir oyunçunu qoru. Başqalarını dəfələrlə, özünü isə yalnız bir dəfə qoruya bilərsən.",
-    "Joker": "Köylü kimi oyna. Gündüz səsvermə ilə asılsan, seçdiyin bir oyunçunu özünlə aparacaqsan.",
-    "Kəndli": "Gündüz müzakirə et və vampirləri tapmağa çalış."
-  };
-
-  $("roleText").textContent = descriptions[d.role] || "";
-  renderTargets();
-});
-
-socket.on("phase", d => {
-  phase = d.phase;
-  nightActed = false;
-  dayVoted = false;
-
-  const labels = {
-    waiting: "GÖZLƏYİR",
-    night: "GECƏ",
-    day: "SƏHƏR",
-    joker: "JOKER SEÇİMİ",
-    ended: "BİTDİ"
-  };
-
-  $("phase").textContent = labels[d.phase] || d.phase.toUpperCase();
-  $("instruction").textContent = d.message;
-
-  clearInterval(nightTimer);
-
-  let timer = $("nightTimer");
-
-  if (d.phase === "night" || d.phase === "day" || d.phase === "joker") {
-    let seconds = d.seconds || 180;
-
-    if (!timer) {
-      timer = document.createElement("h2");
-      timer.id = "nightTimer";
-      $("instruction").after(timer);
-    }
-
-    timer.textContent = `⏳ ${seconds} saniyə`;
-
-    nightTimer = setInterval(() => {
-      seconds--;
-      timer.textContent = `⏳ ${Math.max(0, seconds)} saniyə`;
-
-      if (seconds <= 0) {
-        clearInterval(nightTimer);
-        timer.textContent = "Vaxt bitdi!";
-      }
-    }, 1000);
-  } else if (timer) {
-    timer.textContent = "";
-  }
-
-  renderTargets();
-});
-
-socket.on("actionDone", message => {
-  toast(typeof message === "string" ? message : message.message);
-  renderTargets();
-});
-
-socket.on("errorMsg", toast);
-
-socket.on("policeResult", d => {
-  policeCanCheck = false;
-  toast(d.isVampire
-    ? `${d.name}: VAMPİRDİR!`
-    : `${d.name}: VAMPİR DEYİL! Polis oyundan çıxdı.`);
-  renderTargets();
-});
-
 function renderTargets() {
   const area = $("targets");
+  if (!area) return;
+
   area.innerHTML = "";
 
   if (phase === "night" && !nightActed &&
@@ -193,12 +336,8 @@ function renderTargets() {
       b.textContent = p.name;
 
       b.onclick = () => {
-        if (myRole === "Həkim" && p.id === socket.id) {
-          doctorCanSelfSave = false;
-        }
-
         nightActed = true;
-        socket.emit("action", {target: p.id});
+        socket.emit("action", { target: p.id });
         renderTargets();
       };
 
@@ -211,7 +350,7 @@ function renderTargets() {
 
       skip.onclick = () => {
         nightActed = true;
-        socket.emit("action", {skip: true});
+        socket.emit("action", { skip: true });
         renderTargets();
       };
 
@@ -226,7 +365,7 @@ function renderTargets() {
 
       b.onclick = () => {
         dayVoted = true;
-        socket.emit("vote", {target: p.id});
+        socket.emit("vote", { target: p.id });
         renderTargets();
       };
 
@@ -241,7 +380,7 @@ function renderTargets() {
 
       b.onclick = () => {
         area.innerHTML = "";
-        socket.emit("jokerAction", {target: p.id});
+        socket.emit("jokerAction", { target: p.id });
       };
 
       area.appendChild(b);
@@ -258,19 +397,50 @@ $("chatInput").addEventListener("keydown", e => {
 function sendChat() {
   const value = $("chatInput").value.trim();
 
-  if (value) {
-    socket.emit("chat", {message: value});
+  if (value && socket?.connected) {
+    socket.emit("chat", { message: value });
     $("chatInput").value = "";
   }
 }
 
-socket.on("chat", d => {
-  const p = document.createElement("p");
-  p.innerHTML = `<b>${esc(d.name)}:</b> ${esc(d.message)}`;
+$("profileButton").onclick = () => {
+  $("profile").classList.toggle("hidden");
+};
 
-  $("messages").appendChild(p);
-  $("messages").scrollTop = $("messages").scrollHeight;
-});
+$("closeProfile").onclick = () => {
+  $("profile").classList.add("hidden");
+};
+
+$("logout").onclick = () => {
+  if (socket) socket.disconnect();
+
+  localStorage.removeItem("mafiya_token");
+  token = null;
+  currentUser = null;
+
+  $("app").classList.add("hidden");
+  $("auth").classList.remove("hidden");
+  $("home").classList.remove("hidden");
+  $("game").classList.add("hidden");
+
+  $("authPassword").value = "";
+  $("authName").value = "";
+  $("loginTab").click();
+};
+
+$("leaveRoom").onclick = () => {
+  if (socket) socket.disconnect();
+
+  $("game").classList.add("hidden");
+  $("home").classList.remove("hidden");
+
+  roomCode = null;
+  isOwner = false;
+  myRole = null;
+  phase = "waiting";
+
+  connectSocket();
+};
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, c => ({
@@ -282,10 +452,12 @@ function esc(s) {
   }[c]));
 }
 
+$("loginTab").click();
+loadAccount();
+
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js")
-      .then(() => console.log("MAFİYA tətbiqi hazırdır!"))
-      .catch(error => console.error("Xəta:", error));
+      .catch(error => console.error("Service Worker:", error));
   });
 }

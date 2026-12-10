@@ -1,14 +1,15 @@
 <!doctype html>
 <html lang="az">
 <head>
-  <link rel="manifest" href="/manifest.json">
-  <meta name="theme-color" content="#b00020">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#b00020">
+  <link rel="manifest" href="/manifest.json">
   <title>MAFİYA</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+
 <main class="wrap">
 
 <header>
@@ -20,114 +21,153 @@
   <span class="online">● ONLAYN OYUN</span>
 </header>
 
-<section id="home" class="panel">
-  <p class="eyebrow">GİZLİ ROLLU SOSİAL DEDUKSİYA</p>
+<!-- GİRİŞ VƏ QEYDİYYAT -->
+<section id="auth" class="panel auth-panel">
+  <p class="eyebrow">MAFİYA DÜNYASINA XOŞ GƏLMİSƏN</p>
   <h1>GÜVƏN<br><em>HEÇ KİMƏ.</em></h1>
-  <p>Kəndin içində vampirlər gizlənir. Onları tap!</p>
 
-  <input id="name" maxlength="18" placeholder="Oyunçu adın">
-
-  <div class="actions">
-    <button id="create">OTAQ YARAT</button>
-    <input id="roomCode" maxlength="6" placeholder="6 rəqəmli otaq kodu">
-    <button id="join">QOŞUL</button>
+  <div class="auth-tabs">
+    <button id="loginTab" type="button">GİRİŞ</button>
+    <button id="registerTab" type="button">QEYDİYYAT</button>
   </div>
 
-  <p class="hint">3–8 OYUNÇU · GİZLİ ROLLAR · AVTOMATİK APARICI</p>
+  <form id="authForm">
+    <label for="authName">Oyunçu adı</label>
+    <input id="authName" maxlength="18" placeholder="Oyunçu adın" required>
+
+    <label for="authPassword">Parol</label>
+    <input id="authPassword" type="password" placeholder="Ən azı 8 simvol" required>
+
+    <button id="authSubmit" class="wide" type="submit">DAXİL OL</button>
+  </form>
+
+  <p id="authMessage" class="hint"></p>
+  <p class="hint">Hesabın və oyun nəticələrin yadda saxlanacaq.</p>
 </section>
 
-<section id="game" class="hidden">
+<!-- ƏSAS OYUN -->
+<div id="app" class="hidden">
 
-  <div class="roomtop">
-    <div>
-      <small>SƏNİN OTAĞIN</small>
-      <h2 id="code">------</h2>
-    </div>
-    <span class="pill" id="phase">GÖZLƏYİR</span>
-  </div>
-
-  <div class="columns">
-
-    <div class="panel">
-      <h3>OYUNÇULAR <span id="count">0/8</span></h3>
-      <ul id="players"></ul>
-
-      <div id="roleSetup" class="hidden">
-        <h3>OYUN ROLLARINI SEÇ</h3>
-
-        <label for="vampireCount">Vampir sayı</label>
-        <select id="vampireCount">
-          <option value="1">1 Vampir</option>
-          <option value="2">2 Vampir</option>
-        </select>
-
-        <label for="policeCount">Polis</label>
-        <select id="policeCount">
-          <option value="0">Olmasın</option>
-          <option value="1">1 Polis</option>
-        </select>
-
-        <label for="doctorCount">Həkim</label>
-        <select id="doctorCount">
-          <option value="0">Olmasın</option>
-          <option value="1">1 Həkim</option>
-        </select>
-
-        <label for="jokerCount">Joker</label>
-        <select id="jokerCount">
-          <option value="0">Olmasın</option>
-          <option value="1">1 Joker</option>
-        </select>
-
-        <p class="hint">
-          Qalan oyunçular avtomatik Kəndli olacaq.
-        </p>
+  <section id="home" class="panel">
+    <div class="profile-bar">
+      <div>
+        <small>OYUNÇU</small>
+        <h3 id="playerName">Oyunçu</h3>
       </div>
-
-      <div id="ownerWait" class="hint hidden">
-        Otaq sahibi oyun rollarını seçir.
-      </div>
-
-      <button id="start" class="wide hidden">
-        OYUNU BAŞLAT
-      </button>
-
-      <div id="wait" class="hint">
-        Dostlarını otaq kodu ilə dəvət et.
-      </div>
+      <button id="profileButton" type="button">PROFİL</button>
     </div>
 
-    <div class="panel">
-      <h3>GİZLİ ROLUN</h3>
-      <div class="role" id="role">?</div>
-      <p id="roleText">
-        Oyun başlayanda rolun burada görünəcək.
-      </p>
-
-      <h3>APARICININ QEYDLƏRİ</h3>
-      <div id="log"></div>
+    <div id="profile" class="profile-card hidden">
+      <h3>PROFİLİM</h3>
+      <p>Oyunçu: <b id="profileName"></b></p>
+      <p>Oynanılan oyun: <b id="gamesPlayed">0</b></p>
+      <p>Qələbə: <b id="gamesWon">0</b></p>
+      <button id="closeProfile" type="button">BAĞLA</button>
     </div>
 
-  </div>
+    <p class="eyebrow">GİZLİ ROLLU SOSİAL DEDUKSİYA</p>
+    <h1>GÜVƏN<br><em>HEÇ KİMƏ.</em></h1>
+    <p>Kəndin içində vampirlər gizlənir. Onları tap!</p>
 
-  <div class="panel">
-    <h3>HƏRƏKƏT</h3>
-    <p id="instruction">
-      Oyun başlayanda göstərişlər burada görünəcək.
-    </p>
-    <div id="targets" class="targets"></div>
-  </div>
-
-  <div class="panel">
-    <h3>SÖHBƏT</h3>
-    <div id="messages" class="messages"></div>
     <div class="actions">
-      <input id="chatInput" placeholder="Mesaj yaz...">
-      <button id="send">GÖNDƏR</button>
+      <button id="create" type="button">OTAQ YARAT</button>
+      <input id="roomCode" maxlength="6" placeholder="Otaq kodu">
+      <button id="join" type="button">QOŞUL</button>
     </div>
-  </div>
 
-</section>
+    <button id="logout" class="logout-button" type="button">HESABDAN ÇIX</button>
+    <p class="hint">3–8 OYUNÇU · GİZLİ ROLLAR · AVTOMATİK APARICI</p>
+  </section>
+
+  <section id="game" class="hidden">
+
+    <div class="roomtop">
+      <div>
+        <small>SƏNİN OTAĞIN</small>
+        <h2 id="code">------</h2>
+      </div>
+      <span class="pill" id="phase">GÖZLƏYİR</span>
+    </div>
+
+    <div class="columns">
+
+      <div class="panel">
+        <h3>OYUNÇULAR <span id="count">0/8</span></h3>
+        <ul id="players"></ul>
+
+        <div id="roleSetup" class="hidden">
+          <h3>OYUN ROLLARINI SEÇ</h3>
+
+          <label for="vampireCount">Vampir sayı</label>
+          <select id="vampireCount">
+            <option value="1">1 Vampir</option>
+            <option value="2">2 Vampir</option>
+          </select>
+
+          <label for="policeCount">Polis</label>
+          <select id="policeCount">
+            <option value="0">Olmasın</option>
+            <option value="1">1 Polis</option>
+          </select>
+
+          <label for="doctorCount">Həkim</label>
+          <select id="doctorCount">
+            <option value="0">Olmasın</option>
+            <option value="1">1 Həkim</option>
+          </select>
+
+          <label for="jokerCount">Joker</label>
+          <select id="jokerCount">
+            <option value="0">Olmasın</option>
+            <option value="1">1 Joker</option>
+          </select>
+
+          <p class="hint">Qalan oyunçular avtomatik Kəndli olacaq.</p>
+        </div>
+
+        <div id="ownerWait" class="hint hidden">
+          Otaq sahibi oyun rollarını seçir.
+        </div>
+
+        <button id="start" class="wide hidden" type="button">
+          OYUNU BAŞLAT
+        </button>
+
+        <div id="wait" class="hint">
+          Dostlarını otaq kodu ilə dəvət et.
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>GİZLİ ROLUN</h3>
+        <div class="role" id="role">?</div>
+        <p id="roleText">Oyun başlayanda rolun burada görünəcək.</p>
+
+        <h3>APARICININ QEYDLƏRİ</h3>
+        <div id="log"></div>
+      </div>
+
+    </div>
+
+    <div class="panel">
+      <h3>HƏRƏKƏT</h3>
+      <p id="instruction">Oyun başlayanda göstərişlər burada görünəcək.</p>
+      <div id="targets" class="targets"></div>
+    </div>
+
+    <div class="panel">
+      <h3>SÖHBƏT</h3>
+      <div id="messages" class="messages"></div>
+      <div class="actions">
+        <input id="chatInput" placeholder="Mesaj yaz...">
+        <button id="send" type="button">GÖNDƏR</button>
+      </div>
+    </div>
+
+    <button id="leaveRoom" type="button">OTAQDAN ÇIX</button>
+
+  </section>
+</div>
 
 <div id="toast"></div>
 

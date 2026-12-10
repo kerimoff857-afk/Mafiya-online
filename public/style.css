@@ -458,3 +458,21 @@ li small {
     transition-duration: .01ms !important;
   }
 }
+.player-leaving {
+  animation: playerLeave 0.7s ease forwards;
+}
+
+@keyframes playerLeave {
+  0% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  50% {
+    opacity: 0.5;
+    transform: translateX(45px) scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(100px) scale(0.8);
+  }
+}

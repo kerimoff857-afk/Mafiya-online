@@ -165,17 +165,39 @@ function connectSocket() {
   });
 
   socket.on("room", r => {
+    const oldPlayers = players;
     players = r.players;
 
-    $("count").textContent = `${players.length}/8`;
+    const removedPlayers = oldPlayers.filter(
+    old => !players.some(p => p.id === old.id)
+);
 
-    $("players").innerHTML = players.map(p =>
-      `<li>${esc(p.name)} ${p.id === socket.id ? "<small>(SƏN)</small>" : ""} ${p.alive ? "" : "— oyundan çıxdı"}</li>`
-    ).join("");
+    const list = $("players");
 
-    $("log").innerHTML = r.log.map(x =>
-      `<div>• ${esc(x)}</div>`
-    ).join("");
+list.innerHTML = players.map(p => {
+  const wasAlive = oldPlayers.some(
+    old => old.id === p.id && old.alive
+  );
+
+  return `<li class="${!p.alive && wasAlive ? "player-leaving" : ""}">
+    ${esc(p.name)}
+    ${p.id === socket.id ? "<small>(SƏN)</small>" : ""}
+    ${p.alive ? "" : "— oyundan çıxdı"}
+  </li>`;
+}).join("");
+
+removedPlayers.forEach(p => {
+  const item = document.createElement("li");
+  item.textContent = p.name;
+  item.classList.add("player-leaving");
+  list.appendChild(item);
+
+  setTimeout(() => item.remove(), 750);
+});
+
+setTimeout(() => {
+  list.querySelectorAll(".player-leaving").forEach(item => item.remove());
+}, 750);
 
     $("wait").classList.toggle("hidden", r.started);
     $("roleSetup").classList.toggle("hidden", !isOwner || r.started);

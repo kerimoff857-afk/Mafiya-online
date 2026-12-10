@@ -476,3 +476,29 @@ li small {
     transform: translateX(100px) scale(0.8);
   }
 }
+.voice-panel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding: 14px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(212,175,55,0.25);
+  border-radius: 14px;
+}
+
+#micBtn {
+  background: linear-gradient(135deg, #8b1e2d, #c49a35);
+  color: white;
+  border: none;
+  border-radius: 12px;
+  padding: 12px 18px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#voiceStatus {
+  color: #c9b98a;
+  font-size: 13px;
+}

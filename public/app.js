@@ -1,4 +1,7 @@
 let socket = null;
+let localVoiceStream = null;
+let voicePeers = {};
+let microphoneEnabled = false;
 let token = localStorage.getItem("mafiya_token");
 let currentUser = null;
 
@@ -136,6 +139,15 @@ function connectSocket() {
   socket = io({
     auth: { token }
   });
+socket.on("voice-signal", async ({ from, signal } = {}) => {
+    if (!from || !signal) return;
+
+    try {
+      await handleVoiceSignal(from, signal);
+    } catch (error) {
+      console.error("Voice bağlantı xətası:", error);
+    }
+  });
 
   socket.on("connect_error", error => {
     toast(error.message || "Serverə qoşulmaq mümkün olmadı.");
@@ -206,6 +218,7 @@ setTimeout(() => {
     $("start").disabled = players.length < 3 || players.length > 8;
 
     renderTargets();
+    startVoiceConnections();
   });
 
   socket.on("myRole", d => {
@@ -230,8 +243,26 @@ setTimeout(() => {
   socket.on("phase", d => {
     if (d.phase === "night") {
   playNightSound();
+
+  if (localVoiceStream) {
+    localVoiceStream.getAudioTracks().forEach(track => {
+      track.enabled = false;
+    });
+  }
+
+  $("voiceStatus").textContent = "🌙 Gecə — danışıq bağlıdır";
 } else {
   stopNightSound();
+
+  if (localVoiceStream) {
+    localVoiceStream.getAudioTracks().forEach(track => {
+      track.enabled = true;
+    });
+  }
+
+  $("voiceStatus").textContent = microphoneEnabled
+    ? "🎙️ Mikrofon aktivdir"
+    : "Mikrofon bağlıdır";
 }
     phase = d.phase;
     nightActed = false;
@@ -308,7 +339,6 @@ setTimeout(() => {
     $("messages").scrollTop = $("messages").scrollHeight;
   });
 }
-
 $("create").onclick = () => {
   if (socket?.connected) socket.emit("create");
 };
@@ -512,3 +542,156 @@ function stopNightSound() {
   nightAudio.currentTime = 0;
   nightAudio = null;
 }
+function createVoicePeer(playerId) {
+  if (voicePeers[playerId]) return voicePeers[playerId];
+
+  const pc = new RTCPeerConnection({
+    iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+  });
+
+  voicePeers[playerId] = pc;
+  pc.pendingCandidates = [];
+
+  const audio = document.createElement("audio");
+  audio.autoplay = true;
+  audio.playsInline = true;
+  audio.dataset.voicePlayer = playerId;
+  document.body.appendChild(audio);
+
+  pc.addTransceiver("audio", { direction: "sendrecv" });
+
+  pc.ontrack = event => {
+    audio.srcObject = event.streams[0];
+    audio.play().catch(() => {});
+  };
+
+  pc.onicecandidate = event => {
+    if (event.candidate && socket) {
+      socket.emit("voice-signal", {
+        targetId: playerId,
+        signal: { candidate: event.candidate }
+      });
+    }
+  };
+
+  if (localVoiceStream) {
+    const sender = pc.getSenders().find(s =>
+      s.track?.kind === "audio"
+    ) || pc.getSenders()[0];
+
+    if (sender) {
+      sender.replaceTrack(localVoiceStream.getAudioTracks()[0]);
+    }
+  }
+
+  return pc;
+}
+
+async function handleVoiceSignal(from, signal) {
+  const pc = createVoicePeer(from);
+
+  if (signal.description) {
+    await pc.setRemoteDescription(signal.description);
+
+    if (signal.description.type === "offer") {
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+
+      socket.emit("voice-signal", {
+        targetId: from,
+        signal: { description: pc.localDescription }
+      });
+    }
+    async function startVoiceConnections() {
+  if (!socket?.connected || !roomCode) return;
+
+  for (const player of players) {
+    if (player.id === socket.id) continue;
+
+    const pc = createVoicePeer(player.id);
+
+    if (
+      socket.id < player.id &&
+      !pc.voiceOfferStarted &&
+      pc.signalingState === "stable"
+    ) {
+      pc.voiceOfferStarted = true;
+
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+
+        socket.emit("voice-signal", {
+          targetId: player.id,
+          signal: { description: pc.localDescription }
+        });
+      } catch (error) {
+        pc.voiceOfferStarted = false;
+        console.error("Səs bağlantısı xətası:", error);
+      }
+    }
+  }
+}
+
+    for (const candidate of pc.pendingCandidates) {
+      await pc.addIceCandidate(candidate);
+    }
+
+    pc.pendingCandidates = [];
+  }
+
+  if (signal.candidate) {
+    if (pc.remoteDescription) {
+      await pc.addIceCandidate(signal.candidate);
+    } else {
+      pc.pendingCandidates.push(signal.candidate);
+    }
+  }
+}
+  if (signal.candidate) {
+    await pc.addIceCandidate(signal.candidate);
+  }
+
+
+$("micBtn").onclick = async () => {
+  try {
+    if (!microphoneEnabled) {
+      localVoiceStream = await navigator.mediaDevices.getUserMedia({
+        audio: true
+      });
+      const voiceTrack = localVoiceStream.getAudioTracks()[0];
+
+voiceTrack.enabled = !(
+  typeof phase !== "undefined" && phase === "night"
+);
+
+      for (const pc of Object.values(voicePeers)) {
+        const sender = pc.getSenders().find(s => s.track?.kind === "audio")
+          || pc.getSenders().find(s => !s.track);
+
+        if (sender) {
+          await sender.replaceTrack(localVoiceStream.getAudioTracks()[0]);
+        }
+      }
+
+      microphoneEnabled = true;
+      $("micBtn").textContent = "🔴 Mikrofonu bağla";
+      $("voiceStatus").textContent = "Mikrofon aktivdir";
+    } else {
+      localVoiceStream?.getTracks().forEach(track => track.stop());
+      localVoiceStream = null;
+      microphoneEnabled = false;
+
+      for (const pc of Object.values(voicePeers)) {
+        const sender = pc.getSenders().find(s => s.track?.kind === "audio");
+        if (sender) await sender.replaceTrack(null);
+      }
+
+      $("micBtn").textContent = "🎙️ Mikrofonu aç";
+      $("voiceStatus").textContent = "Mikrofon bağlıdır";
+    }
+  } catch (error) {
+    $("voiceStatus").textContent = "Mikrofon icazəsi alınmadı";
+    console.error(error);
+  }
+};

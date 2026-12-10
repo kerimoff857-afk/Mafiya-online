@@ -810,6 +810,25 @@ io.on("connection", socket => {
     });
   });
 
+  socket.on("voice-signal", ({ targetId, signal } = {}) => {
+  if (!targetId || !signal) return;
+
+  for (const r of rooms.values()) {
+    const sender = r.players.find(p => p.id === socket.id);
+    const target = r.players.find(p => p.id === targetId);
+
+    if (!sender || !target) continue;
+    if (r.phase === "night") return;
+    if (r.started && (!sender.alive || !target.alive)) return;
+
+    io.to(targetId).emit("voice-signal", {
+      from: socket.id,
+      signal
+    });
+
+    return;
+  }
+});
   socket.on("disconnect", () => {
     for (const [key, r] of rooms) {
       const i = r.players.findIndex(p => p.id === socket.id);

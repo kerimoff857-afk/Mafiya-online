@@ -565,13 +565,27 @@ function createVoicePeer(playerId) {
     }
   };
 
-  pc.onconnectionstatechange = () => {
-    if (["failed", "closed"].includes(pc.connectionState)) {
-      audio.srcObject = null;
-      audio.remove();
-      if (voicePeers[playerId] === pc) delete voicePeers[playerId];
+ pc.oniceconnectionstatechange = () => {
+  console.log("ICE bağlantısı:", playerId, pc.iceConnectionState);
+  $("voiceStatus").textContent =
+    "Səs bağlantısı: " + pc.iceConnectionState;
+};
+
+pc.onconnectionstatechange = () => {
+  console.log("WebRTC bağlantısı:", playerId, pc.connectionState);
+
+  $("voiceStatus").textContent =
+    "WebRTC: " + pc.connectionState;
+
+  if (["failed", "closed"].includes(pc.connectionState)) {
+    audio.srcObject = null;
+    audio.remove();
+
+    if (voicePeers[playerId] === pc) {
+      delete voicePeers[playerId];
     }
-  };
+  }
+};
 
   return pc;
 }

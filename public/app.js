@@ -536,11 +536,25 @@ function createVoicePeer(playerId) {
   }
 
   pc.ontrack = event => {
-    if (event.streams && event.streams[0]) {
-      audio.srcObject = event.streams[0];
-      audio.play().catch(() => {});
-    }
-  };
+  console.log("Qarşı tərəfdən səs gəldi:", playerId);
+
+  const stream = event.streams?.[0] ||
+    new MediaStream([event.track]);
+
+  audio.srcObject = stream;
+  audio.muted = false;
+  audio.volume = 1;
+
+  audio.play()
+    .then(() => {
+      console.log("Qarşı tərəfin səsi səsləndirilir");
+    })
+    .catch(error => {
+      console.error("Səs səsləndirilə bilmədi:", error);
+      $("voiceStatus").textContent =
+        "Səs üçün ekrana toxun və yenidən yoxla";
+    });
+};
 
   pc.onicecandidate = event => {
     if (event.candidate && socket?.connected) {
